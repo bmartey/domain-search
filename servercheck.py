@@ -69,8 +69,8 @@ def blocking_reason(port):
 def parse_target(raw):
     """'host:port', '[v6]:port' or 'tcp://host:port' -> (host, port). Raises ValueError."""
     s = str(raw or "").strip()
-    s = re.sub(r"(?i)^tcp://", "", s).rstrip("/")
-    m = re.fullmatch(r"\[([0-9a-f:.]+)\]:(\d{1,5})", s, re.I) or re.fullmatch(r"([^\s:/\[\]]+):(\d{1,5})", s)
+    s = re.sub(r"(?i)^tcp://", "", s[:300]).rstrip("/")   # a host name is at most 253 characters
+    m = re.fullmatch(r"\[([0-9a-f:.]{2,45})\]:(\d{1,5})", s, re.I) or re.fullmatch(r"([^\s:/\[\]]{1,253}):(\d{1,5})", s)
     if not m:
         raise ValueError("Enter the server as name:port or IP:port, for example 10.0.0.5:22 or mail.example.org:25.")
     host, port = m[1].lower().rstrip("."), int(m[2])

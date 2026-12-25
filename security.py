@@ -246,9 +246,15 @@ def _disclosure(r, body, html):
     return out
 
 
+def _is_m365(host):
+    """True for a Microsoft 365 mail host (*.outlook.com), matched on the name's ending, not a substring."""
+    h = str(host or "").lower().rstrip(".")
+    return h == "outlook.com" or h.endswith(".outlook.com")
+
+
 def _generators(text):
-    gens = re.findall(r"<meta[^>]+name=[\"']generator[\"'][^>]*content=[\"']([^\"']{1,80})", text, re.I)
-    gens += re.findall(r"<meta[^>]+content=[\"']([^\"']{1,80})[\"'][^>]*name=[\"']generator[\"']", text, re.I)
+    gens = re.findall(r"<meta[^>]{1,300}?name=[\"']generator[\"'][^>]{0,300}?content=[\"']([^\"']{1,80})", text, re.I)
+    gens += re.findall(r"<meta[^>]{1,300}?content=[\"']([^\"']{1,80})[\"'][^>]{0,300}?name=[\"']generator[\"']", text, re.I)
     return sorted(set(gens))[:5]
 
 
@@ -515,13 +521,13 @@ def _platform(r, text, final, host):
     server, powered = h.get("server", ""), h.get("x-powered-by", "").lower()
     cookies = {c.split("=", 1)[0].strip().lower() for c in _set_cookies(r)}
     url = final.lower()
-    m = re.search(r"<title[^>]*>([^<]{0,200})", text, re.I)
+    m = re.search(r"<title[^>]{0,200}>([^<]{0,200})", text, re.I)
     title = (m.group(1) if m else "").lower()
-    gen = " ".join(re.findall(r"<meta[^>]+name=[\"']generator[\"'][^>]*content=[\"']([^\"']{1,80})", text, re.I))
+    gen = " ".join(re.findall(r"<meta[^>]{1,300}?name=[\"']generator[\"'][^>]{0,300}?content=[\"']([^\"']{1,80})", text, re.I))
     gen = (gen + " " + h.get("x-generator", "")).lower()
     same = rf"(?:(?:https?:)?//{re.escape(host)}(?::\d+)?)?"   # a link to this host (relative, or absolute to the same name)
     wordpress = bool(re.search(rf"(?:href|src)\s*=\s*[\"']{same}/wp-(?:content|includes)/", text, re.I)
-                     or 'rel="https://api.w.org/"' in text or "api.w.org" in h.get("link", "") or "wordpress" in gen)
+                     or bool(re.search(r"https://api\.w\.org/", text + " " + h.get("link", ""))) or "wordpress" in gen)
 
     app, kind = "", ""
     for name, test in APPLIANCES:
@@ -546,7 +552,7 @@ def _platform(r, text, final, host):
         elif ("jsessionid" in cookies or "servlet" in powered or "jsp" in powered
               or re.search(r"tomcat|coyote|jetty|jboss|wildfly|glassfish|weblogic", server, re.I)):
             app, kind = "Java", "java"
-        elif ("asp.net" in powered or "x-aspnet-version" in h or "x-aspnetmvc-version" in h
+        elif (re.search(r"\basp\.net\b", powered) or "x-aspnet-version" in h or "x-aspnetmvc-version" in h
               or cookies & {"asp.net_sessionid", ".aspxauth"} or any(n.startswith(".aspnetcore.") for n in cookies)):
             app, kind = "ASP.NET", "aspnet"
         elif "php" in powered or "phpsessid" in cookies:
@@ -639,7 +645,7 @@ def _wordpress(f, base, home_html, login_page=False):
 
 
 def _mixed_content(html):
-    hits = re.findall(r"<(?:script|iframe|link|img)[^>]+?(?:src|href)=[\"'](http://[^\"']+)", html, re.I)
+    hits = re.findall(r"<(?:script|iframe|link|img)[^>]{1,500}?(?:src|href)=[\"'](http://[^\"']{1,500})", html, re.I)
     if hits:
         example = hits[0][:120]
         return [_finding("low", "Transport", "Page loads resources over plain HTTP (mixed content)",
@@ -898,7 +904,7 @@ def _email_checks(domain, auth=()):
         elif state == "nokey":
             out.append(_finding("low", cat, f"DKIM selector {sel} has no key yet", detail,
                                 "The CNAME is published but its target has no key. Turn on signing with the mail provider."))
-    m365 = any("outlook.com" in m.lower() for m in mx)
+    m365 = any(_is_m365(m) for m in mx)
     if m365 and not {"selector1", "selector2"} & set(found):
         out.append(_finding("medium", cat, "Microsoft 365 mail without DKIM",
                             "MX points to Microsoft 365, but selector1/selector2._domainkey have no working key.",
@@ -981,7 +987,7 @@ def _mail_transport(domain, mx):
         rpt = [x for x in j_rpt.result()[0] if x.lower().startswith("v=tlsrptv1")]
         tlsa = [j.result()[0] for j in j_tlsa]
     rec = {"mta_sts": sts, "tls_rpt": rpt, "dane_mx": [h for h, a in zip(mx_hosts, tlsa) if a]}
-    example_mx = ("*.mail.protection.outlook.com" if any("outlook.com" in h for h in mx_hosts) else mx_hosts[0])
+    example_mx = ("*.mail.protection.outlook.com" if any(_is_m365(h) for h in mx_hosts) else mx_hosts[0])
     if not sts:
         out.append(_finding("low", cat, "No MTA-STS policy",
                             "Servers sending mail to this domain use encryption only if it's offered, so an attacker "
@@ -1018,7 +1024,7 @@ def _mail_transport(domain, mx):
     elif "rua=" not in " ".join(rpt).lower():
         out.append(_finding("low", cat, "TLS-RPT record has no report address", rpt[0][:200], "Add rua=mailto:<mailbox>."))
     if not rec["dane_mx"]:
-        m365 = any("outlook.com" in h for h in mx_hosts)
+        m365 = any(_is_m365(h) for h in mx_hosts)
         out.append(_finding("info", cat, "No DANE (TLSA) records for inbound mail",
                             f"Checked _25._tcp for {', '.join(mx_hosts[:3])}. DANE needs DNSSEC and lets senders verify "
                             "the mail server's certificate from DNS.",
