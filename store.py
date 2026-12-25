@@ -76,15 +76,37 @@ def db():
         con.close()
 
 
+@contextmanager
+def _init_lock():
+    """Only one process sets up the database at a time. Both gunicorn workers call init() at start-up, and on a
+    brand-new database the second one failed with "database is locked" while the first switched to WAL."""
+    try:
+        import fcntl
+    except ImportError:          # Windows (tests run outside Docker): one process, nothing to lock
+        yield
+        return
+    with open(os.path.join(DATA_DIR, ".init.lock"), "w") as f:
+        fcntl.flock(f, fcntl.LOCK_EX)
+        try:
+            yield
+        finally:
+            fcntl.flock(f, fcntl.LOCK_UN)
+
+
 def init():
     os.makedirs(DATA_DIR, exist_ok=True)
+    with _init_lock():
+        _init_schema()
+
+
+def _init_schema():
     with db() as con:
         con.execute("PRAGMA journal_mode = WAL")
         con.executescript(SCHEMA)
         cols = {r[1] for r in con.execute("PRAGMA table_info(watches)")}
         if "names" not in cols:   # added with the "names to try" option
             con.execute("ALTER TABLE watches ADD COLUMN names TEXT NOT NULL DEFAULT '[]'")
-        # added with the heartbeat page-cache checks; both gunicorn workers run this, so a lost race is fine
+        # added with the heartbeat page-cache checks; init() holds a lock, but keep tolerating a duplicate column
         for table, col, ddl in (("monitors", "expect_cache", "INTEGER NOT NULL DEFAULT 0"),
                                 ("monitors", "cache_max_hours", "INTEGER NOT NULL DEFAULT 0"),
                                 ("beats", "cache", "TEXT"),
