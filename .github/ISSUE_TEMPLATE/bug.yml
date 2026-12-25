@@ -1,0 +1,30 @@
+name: Something is wrong
+description: Something doesn't work, or gives a wrong result
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: Everyone can read this. Leave out real domain names, host names, addresses or scan results, and anything private.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what did you expect?
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to see it
+      placeholder: Use made-up names such as example.com
+  - type: input
+    id: version
+    attributes:
+      label: Version or commit, and your system
+      placeholder: For example v1.0.0, Docker Desktop on Windows 11
+  - type: checkboxes
+    id: private
+    attributes:
+      label: Before you send
+      options:
+        - label: I removed private details from this report
+          required: true

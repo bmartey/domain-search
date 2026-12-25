@@ -1,0 +1,367 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Domain Search · SSL expiry</title>
+<script src="/static/theme.js"></script>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="/static/app.css">
+</head>
+<body>
+<header class="bar">
+  <div class="barleft">
+    <div class="mark">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="4" y="10" width="16" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg>
+      Domain Search
+    </div>
+    <nav class="nav" aria-label="Views">
+      <button type="button" class="navbtn" data-view="status" aria-current="page">Status <span class="navcount num" id="statuscount"></span></button>
+      <button type="button" class="navbtn" data-view="search">Search</button>
+      <button type="button" class="navbtn" data-view="watch">Watchlist <span class="navcount num" id="watchcount"></span></button>
+      <button type="button" class="navbtn" data-view="security">Security <span class="navcount num" id="seccount"></span></button>
+      <button type="button" class="navbtn" data-view="beat">Heartbeat <span class="navcount num" id="beatcount"></span></button>
+    </nav>
+  </div>
+  <div class="barright">
+    <div class="fresh" id="fresh" aria-live="polite">Runs on this PC only</div>
+    <button class="iconbtn" id="theme" type="button" aria-label="Switch to dark theme" title="Switch to dark theme"><svg class="i-moon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5Z"/></svg><svg class="i-sun" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.9 4.9l1.4 1.4m11.4 11.4 1.4 1.4M2 12h2m16 0h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg></button>
+  </div>
+</header>
+
+<!-- ============================ SEARCH ============================ -->
+<main id="view-search" hidden>
+  <div class="titlerow">
+    <div>
+      <h1 id="title">Domain Search</h1>
+      <p class="finding" id="finding">Enter a domain to list its hostnames from public certificate logs and check every live certificate.</p>
+    </div>
+    <form class="search" id="f" role="search">
+      <div class="field">
+        <label for="domain" class="sr">Domain</label>
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.8 3 2.8 15 0 18M12 3c-2.8 3-2.8 15 0 18"/></svg>
+        <input type="text" id="domain" value="" placeholder="example.com" autocomplete="off" spellcheck="false" required>
+      </div>
+      <div class="toggles" role="group" aria-label="Where to look">
+        <label title="Certificate Transparency log at crt.sh"><input type="checkbox" name="src" value="crtsh" checked>crt.sh</label>
+        <label title="Names whose own certificates have expired at crt.sh: finds hosts that later moved to a wildcard certificate"><input type="checkbox" name="src" value="history" checked>Old certificates</label>
+        <label title="SSLMate CertSpotter (rate-limited)"><input type="checkbox" name="src" value="certspotter" checked>CertSpotter</label>
+        <label title="Try about 80 common names in DNS"><input type="checkbox" name="src" value="common" checked>Common names</label>
+      </div>
+      <button type="button" class="ghost tall" id="morebtn" aria-expanded="false" aria-controls="more">
+        Options <span class="num" id="morecount"></span>
+      </button>
+      <button class="primary" id="go" type="submit">Search</button>
+    </form>
+  </div>
+
+  <section class="more" id="more" hidden aria-label="Search options">
+    <div class="morecol">
+      <label class="switch"><input type="checkbox" id="tls" checked> Check live certificates</label>
+      <label class="switch"><input type="checkbox" id="health" checked> TLS health checks</label>
+      <p class="hint">Health checks test for TLS 1.0/1.1, HSTS, weak keys, SHA-1 and broken chains, and give each host a grade. They take a little longer.</p>
+      <label class="switch"><input type="checkbox" id="loginpage"> Check the WordPress login page</label>
+      <p class="hint">Off by default. When on, ESC opens wp-login.php once on WordPress sites to see whether the login form is public. It never tries to sign in, but login-protection plugins may still log or count the visit.</p>
+    </div>
+    <div class="morecol wide">
+      <label for="extra" class="flabel">Extra hosts <span class="hint">one per line: host, host:port or IP, up to {{ max_extra }}</span></label>
+      <textarea id="extra" rows="4" spellcheck="false" placeholder="intranet.example.org&#10;10.0.0.5:8080&#10;app.example.org:8443"></textarea>
+      <p class="hint">For internal servers that never appear in public certificate logs. They're checked from this PC, so connect to the office network or VPN first.</p>
+    </div>
+    <div class="morecol wide">
+      <label for="names" class="flabel">Names to try <span class="hint">host names to look up in DNS, e.g. mos, number, ess (up to {{ max_names }})</span></label>
+      <textarea id="names" rows="4" spellcheck="false" placeholder="mos&#10;number&#10;registration"></textarea>
+      <p class="hint">For hosts that only use a wildcard certificate, so their names are never in certificate logs. Each name is tried as <em>name.domain</em>; names that resolve are checked like any other host. The list is remembered in this browser and saved with a watch.</p>
+    </div>
+  </section>
+
+  <div class="snapshot" id="snapshot" hidden></div>
+  <section class="kpis" id="kpis" aria-label="Summary"></section>
+  <div class="sources" id="sources"></div>
+
+  <section class="panel" aria-labelledby="results-label">
+    <h2 id="results-label" class="sr">Hosts</h2>
+    <div class="panel-head" id="phead" hidden>
+      <div class="tabs" role="tablist" aria-label="Show" id="tabs"></div>
+      <div class="tools">
+        <div class="seg" role="group" aria-label="Layout">
+          <button type="button" class="segbtn" data-layout="table" aria-pressed="true">Table</button>
+          <button type="button" class="segbtn" data-layout="calendar" aria-pressed="false">Calendar</button>
+        </div>
+        <label for="filter" class="sr">Filter hosts</label>
+        <div class="field grow">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+          <input type="search" id="filter" placeholder="Filter by host, issuer or IP">
+        </div>
+        <div class="menuwrap">
+          <button class="ghost" id="exportbtn" type="button" aria-haspopup="menu" aria-expanded="false">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M12 4v11m0 0-4-4m4 4 4-4M5 20h14"/></svg>
+            Export
+          </button>
+          <div class="menu" id="exportmenu" role="menu" hidden>
+            <button type="button" role="menuitem" id="csv">Spreadsheet (.csv)</button>
+            <button type="button" role="menuitem" id="ics">Renewal dates for Outlook (.ics)</button>
+          </div>
+        </div>
+        <button class="ghost strong" id="watchbtn" type="button">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg>
+          Watch
+        </button>
+      </div>
+    </div>
+    <div id="body"></div>
+    <div class="foot" id="foot" hidden></div>
+  </section>
+</main>
+
+<!-- ============================ WATCHLIST ============================ -->
+<main id="view-watch" hidden>
+  <div class="titlerow">
+    <div>
+      <h1>Watchlist</h1>
+      <p class="finding" id="wfinding">Saved domains are re-checked on a schedule, and you're alerted before certificates expire.</p>
+    </div>
+    <div class="alertstate" id="alertstate"></div>
+  </div>
+  <section class="panel" aria-label="Watched domains">
+    <div id="wbody"></div>
+  </section>
+  <p class="note">History is kept for the last 60 checks of each domain, in the app's data volume on this PC. Alert settings live in <code>.env</code>; see the README.</p>
+</main>
+
+<!-- ============================ SECURITY ============================ -->
+<main id="view-security" hidden>
+  <div class="titlerow">
+    <div>
+      <h1 id="stitle">Security</h1>
+      <p class="finding" id="sfinding">Run a search first. Its hosts' security findings appear here.</p>
+    </div>
+    <div class="scactions" id="scactions" hidden>
+      <span class="scprogress" id="scprogress" aria-live="polite"></span>
+      <button type="button" class="ghost tall" id="scstop" hidden>Stop</button>
+      <button type="button" class="primary" id="scall">Scan all hosts</button>
+    </div>
+  </div>
+  <section class="kpis" id="skpis" aria-label="Security summary"></section>
+  <section class="panel" aria-labelledby="sec-label">
+    <h2 id="sec-label" class="sr">Security findings</h2>
+    <div class="panel-head" id="shead" hidden>
+      <div class="tabs" role="tablist" aria-label="Severity" id="stabs"></div>
+      <div class="tools">
+        <div class="seg" role="group" aria-label="Group by">
+          <button type="button" class="segbtn" data-group="host" aria-pressed="true">By host</button>
+          <button type="button" class="segbtn" data-group="issue" aria-pressed="false">By issue</button>
+        </div>
+        <label for="sfilter" class="sr">Filter findings</label>
+        <div class="field grow">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+          <input type="search" id="sfilter" placeholder="Filter by host, issue or category">
+        </div>
+        <button class="ghost" id="scsv" type="button">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M12 4v11m0 0-4-4m4 4 4-4M5 20h14"/></svg>
+          Export
+        </button>
+      </div>
+    </div>
+    <div id="sbody"></div>
+    <div class="foot" id="sfoot" hidden></div>
+  </section>
+  <p class="note">ESC (external security check) sends only ordinary read-only requests (pages, a few well-known file paths, DNS lookups): no logins or password attempts. It can't test lockout or 2FA. Results stay in this browser tab and aren't saved.</p>
+</main>
+
+<!-- ============================ HEARTBEAT ============================ -->
+<main id="view-beat" hidden>
+  <div class="titlerow">
+    <div>
+      <h1>Heartbeat</h1>
+      <p class="finding" id="bfinding">Sites added here are loaded every few minutes, the way a visitor's browser would, and you're alerted when one stops answering correctly and when it recovers.</p>
+    </div>
+    <div class="scactions">
+      <div class="alertstate" id="balertstate"></div>
+      <button type="button" class="ghost tall" id="bimport">Import list</button>
+      <button type="button" class="primary" id="badd">Add site or server</button>
+    </div>
+  </div>
+  <section class="kpis" id="bkpis" aria-label="Heartbeat summary"></section>
+  <section class="panel" aria-label="Monitored sites">
+    <div id="bbody"></div>
+  </section>
+  <p class="note">A web check is one ordinary page load (redirects followed only within the same site). A server check opens one connection to the port, reads the service's greeting and says goodbye; for TLS ports it also reads the certificate's expiry. Nothing is submitted, no login is tried, and servers are checked at most every 5 minutes. MySQL and MariaDB ports are never checked: they block a computer after repeated unfinished connections. Checks run only while this app's container is running, and history is kept for 14 days in its data volume on this PC.</p>
+</main>
+
+<!-- ============================ STATUS BOARD ============================ -->
+<main id="view-status">
+  <div class="titlerow">
+    <div>
+      <h1>Status board</h1>
+      <p class="finding" id="stfinding">Every monitored web site, server and watched domain on one page, grouped and refreshed every 15 seconds.</p>
+      <p class="stclock" id="stclock" aria-live="polite"></p>
+    </div>
+    <div class="scactions">
+      <input type="search" id="stfilter" class="input stfilter" placeholder="Filter by name, address or group" aria-label="Filter the status board" autocomplete="off" spellcheck="false">
+      <label class="switch"><input type="checkbox" id="stproblems"> Problems only</label>
+      <label class="switch"><input type="checkbox" id="stcompact"> Compact</label>
+      <button type="button" class="ghost tall" id="stfull">Full screen</button>
+    </div>
+  </div>
+  <section class="kpis" id="stkpis" aria-label="Status summary"></section>
+  <div id="stbody" aria-live="polite"></div>
+  <p class="note" id="stnote">Add items on the Heartbeat tab (one at a time or with Import list) and domains on the Watchlist. Groups come from each item's Group setting.</p>
+</main>
+
+<!-- ============================ HOST DETAIL ============================ -->
+<div class="scrim" id="scrim" hidden></div>
+<aside class="drawer" id="drawer" role="dialog" aria-modal="true" aria-labelledby="dtitle" hidden>
+  <div class="dhead">
+    <div>
+      <h2 id="dtitle"></h2>
+      <div class="dsub" id="dsub"></div>
+    </div>
+    <button class="iconbtn" id="dclose" type="button" aria-label="Close details" title="Close (Esc)"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+  </div>
+  <div class="dbody" id="dbody"></div>
+</aside>
+
+<!-- ============================ WATCH DIALOG ============================ -->
+<dialog class="dialog" id="wdialog" aria-labelledby="wdtitle">
+  <form method="dialog" id="wform">
+    <h2 id="wdtitle">Watch <span id="wddomain"></span></h2>
+    <p class="hint">The same sources, options and extra hosts as this search are re-checked on the schedule you choose.</p>
+    <label class="flabel" for="wevery">Check</label>
+    <select id="wevery">
+      <option value="6">Every 6 hours</option><option value="12">Every 12 hours</option>
+      <option value="24" selected>Daily</option><option value="168">Weekly</option>
+    </select>
+    <fieldset class="thresholds">
+      <legend class="flabel">Alert me when a certificate has this many days left</legend>
+      <div class="chips" id="wthresholds"></div>
+    </fieldset>
+    <p class="hint" id="wchannels"></p>
+    <div class="dactions">
+      <button type="button" class="ghost tall" id="wcancel">Cancel</button>
+      <button type="submit" class="primary" id="wsave">Start watching</button>
+    </div>
+  </form>
+</dialog>
+
+<!-- ============================ ESC DIALOG ============================ -->
+<dialog class="dialog wide" id="scdialog" aria-labelledby="sctitle">
+  <div class="schead">
+    <div>
+      <h2 id="sctitle"></h2>
+      <div class="dsub" id="scsub"></div>
+    </div>
+    <button class="iconbtn" id="scclose" type="button" aria-label="Close ESC findings" title="Close (Esc)"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+  </div>
+  <div class="scbody" id="scbody"></div>
+  <div class="dactions">
+    <button type="button" class="ghost tall" id="screrun">Run again</button>
+    <button type="button" class="primary" id="scdone">Close</button>
+  </div>
+</dialog>
+
+<!-- ============================ IMPORT DIALOG ============================ -->
+<dialog class="dialog wide" id="idialog" aria-labelledby="idtitle">
+  <div class="schead">
+    <div>
+      <h2 id="idtitle">Import a list</h2>
+      <div class="dsub">Copy the rows in Excel (with the header row) and paste them here, or choose a CSV file. Each row needs an address: a web address, a server name or IP with a port, or a domain. Useful columns: Name, Address (or Host, IP, URL), Port, Group, Type (web, server, domain, or a service such as ssh, rdp, smtp, postgres).</div>
+    </div>
+    <button class="iconbtn" id="iclose" type="button" aria-label="Close import" title="Close (Esc)"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+  </div>
+  <div class="scbody">
+    <label class="flabel" for="itext">Rows</label>
+    <textarea id="itext" rows="8" spellcheck="false" placeholder="Name&#9;Address&#9;Port&#9;Group&#10;Web portal&#9;https://portal.example.org/&#9;&#9;Web&#10;File server&#9;10.0.0.5&#9;445&#9;Core servers&#10;Mail&#9;mail.example.org&#9;25, 993&#9;Mail"></textarea>
+    <div class="ifile"><label class="ghost tall filebtn">Choose CSV file<input type="file" id="ifile" accept=".csv,.tsv,.txt,text/csv,text/plain"></label><span class="hint" id="ifilename">Up to about 60 KB (several hundred rows). Excel files: save as CSV, or copy and paste.</span></div>
+    <div class="formgrid">
+      <div><label class="flabel" for="ievery">Check</label><select id="ievery"></select></div>
+      <div><label class="flabel" for="ifail">Alert after</label><select id="ifail"></select></div>
+      <div><label class="flabel" for="igroup">Group for rows without one</label><input type="text" id="igroup" class="input" maxlength="40" autocomplete="off" list="bgroups"></div>
+    </div>
+    <p class="hint">Servers are checked at most every 5 minutes. Domains of type "domain" go to the Watchlist (checked daily, alerts at 30, 14 and 7 days).</p>
+    <div id="ipreview"></div>
+  </div>
+  <div class="dactions">
+    <button type="button" class="ghost tall" id="ipreviewbtn">Preview</button>
+    <span class="grow"></span>
+    <button type="button" class="ghost tall" id="icancel">Cancel</button>
+    <button type="button" class="primary" id="iadd" disabled>Add</button>
+  </div>
+</dialog>
+
+<!-- ============================ HEARTBEAT DIALOG ============================ -->
+<dialog class="dialog" id="bdialog" aria-labelledby="bdtitle">
+  <form method="dialog" id="bform">
+    <h2 id="bdtitle">Add site or server</h2>
+    <label class="flabel" for="burl">Address <span class="hint">a web address, or a server and port such as 10.0.0.5:22</span></label>
+    <input type="text" id="burl" class="input" placeholder="https://www.example.org/  or  10.0.0.5:3389" autocomplete="off" spellcheck="false" required>
+    <p class="hint" id="bkind"></p>
+    <div class="formgrid">
+      <div>
+        <label class="flabel" for="bname">Name <span class="hint">optional</span></label>
+        <input type="text" id="bname" class="input" maxlength="80" autocomplete="off" placeholder="Company website">
+      </div>
+      <div>
+        <label class="flabel" for="bgroup">Group <span class="hint">optional</span></label>
+        <input type="text" id="bgroup" class="input" maxlength="40" autocomplete="off" list="bgroups" placeholder="e.g. Core servers">
+        <datalist id="bgroups"></datalist>
+      </div>
+    </div>
+    <div class="formgrid">
+      <div>
+        <label class="flabel" for="bevery">Check</label>
+        <select id="bevery"></select>
+      </div>
+      <div>
+        <label class="flabel" for="bfail">Alert after</label>
+        <select id="bfail"></select>
+      </div>
+      <div class="webonly">
+        <label class="flabel" for="bstatus">Expected status</label>
+        <input type="text" id="bstatus" class="input" value="200-399" spellcheck="false">
+      </div>
+      <div>
+        <label class="flabel" for="bms">Slow after (ms)</label>
+        <input type="number" id="bms" class="input" min="200" max="30000" step="100" value="5000">
+      </div>
+    </div>
+    <div class="webonly">
+    <label class="flabel" for="btext">Page must contain <span class="hint">optional, e.g. the site's title; catches error and placeholder pages</span></label>
+    <input type="text" id="btext" class="input" maxlength="200" autocomplete="off" spellcheck="false">
+    <fieldset class="thresholds">
+      <legend class="flabel">Also warn if these security settings disappear</legend>
+      <div class="chips stack" id="bheaders"></div>
+    </fieldset>
+    <fieldset class="thresholds">
+      <legend class="flabel">Page cache</legend>
+      <label class="switch"><input type="checkbox" id="bcache"> Warn if the page isn't served from a cache</label>
+      <div class="formgrid">
+        <div>
+          <label class="flabel" for="bcacheage">Warn if the cached copy is older than</label>
+          <select id="bcacheage"></select>
+        </div>
+      </div>
+      <p class="hint">Every check shows whether the page came from a cache (WP Super Cache, W3 Total Cache, WP Rocket, or a proxy or CDN that says HIT or MISS) and how old the cached copy is.</p>
+    </fieldset>
+    <fieldset class="thresholds">
+      <legend class="flabel">Page scripts</legend>
+      <label class="switch"><input type="checkbox" id="bscripts"> Warn when the page's scripts change</label>
+      <p class="hint">The first check records every script file the page loads. Any added, removed or swapped file after that is a warning (a version number change alone isn't). Once a change is confirmed as intended, choose <em>Accept current scripts</em> in the site's ⋯ menu. Catches injected card skimmers and defacement (PCI DSS 4.0 req. 11.6.1).</p>
+    </fieldset>
+    </div>
+    <div class="btest" id="btest" aria-live="polite" hidden></div>
+    <p class="hint" id="bchannels"></p>
+    <div class="dactions">
+      <button type="button" class="ghost tall" id="btestbtn">Test now</button>
+      <span class="grow"></span>
+      <button type="button" class="ghost tall" id="bcancel">Cancel</button>
+      <button type="submit" class="primary" id="bsave">Start monitoring</button>
+    </div>
+  </form>
+</dialog>
+
+<div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
+<script src="/static/app.js"></script>
+</body>
+</html>

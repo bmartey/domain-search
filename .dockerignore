@@ -1,0 +1,10 @@
+*.md
+*.csv
+*.ics
+.env
+.env.*
+certs
+__pycache__
+.git
+start.bat
+tests

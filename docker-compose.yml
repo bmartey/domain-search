@@ -1,0 +1,26 @@
+services:
+  domain-search:
+    build: .
+    image: domain-search:latest
+    container_name: domain-search
+    restart: unless-stopped
+    # Bound to this PC only - not reachable from the network
+    ports:
+      - "127.0.0.1:8098:8000"
+    # Alert settings (SMTP, Teams) and optional proxy / CA settings. Copy .env.example to .env.
+    env_file:
+      - path: .env
+        required: false
+    volumes:
+      # Watchlist and check history. Confidential: lives only in Docker on this PC.
+      - ds-data:/data
+      # To trust certificates from your internal CA, put its root in .\certs and set EXTRA_CA_FILE in .env:
+      # - ./certs:/certs:ro
+    read_only: true
+    tmpfs:
+      - /tmp
+    security_opt:
+      - no-new-privileges:true
+
+volumes:
+  ds-data:

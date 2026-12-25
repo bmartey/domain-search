@@ -1,0 +1,16 @@
+name: Tests
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+      - run: python -I -m py_compile *.py tests/*.py
+      - run: docker build -t domain-search:test .
+      - run: docker run --rm --network none --read-only --tmpfs /tmp -e DATA_DIR=/tmp -e DISABLE_SCHEDULER=1 -v "$PWD/tests:/t:ro" --entrypoint python domain-search:test -u /t/test_slow_peers.py
+      - run: docker run --rm --network none --read-only --tmpfs /tmp -e DATA_DIR=/tmp -e DISABLE_SCHEDULER=1 -v "$PWD/tests:/t:ro" --entrypoint python domain-search:test -u /t/test_servers_import.py
