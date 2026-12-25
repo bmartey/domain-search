@@ -1,6 +1,6 @@
 # Domain Search
 
-[![Tests](https://github.com/bmartey/domain-search/actions/workflows/tests.yml/badge.svg)](https://github.com/bmartey/domain-search/actions/workflows/tests.yml) [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+[![Tests](https://github.com/bmartey/domain-search/actions/workflows/tests.yml/badge.svg)](https://github.com/bmartey/domain-search/actions/workflows/tests.yml) [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE) [![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/bmartey/domain-search/badge)](https://scorecard.dev/viewer/?uri=github.com/bmartey/domain-search)
 
 A self-hosted tool that finds the hostnames under your domain (for example `example.com`), checks each site's SSL certificate and grades its TLS set-up. It can also watch domains on a schedule and send email or Teams alerts before certificates expire, and keep a heartbeat on chosen sites so you're alerted when one goes down or comes back.
 
@@ -9,6 +9,8 @@ It also runs read-only security and standards checks on each host (headers, TLS 
 It runs on your own computer or server and answers only on `127.0.0.1`. **Treat everything it shows or stores as confidential**: the results, the CSV and calendar exports, and the watchlist history describe real systems.
 
 > **Only check domains and servers you own or are authorised to assess.** Every check only reads: nothing signs in, submits forms or tests lockouts.
+
+![Domain Search results for example.com: hosts found, days until each certificate expires, TLS grade and issuer](docs/screenshot-search.jpg)
 
 ## Start it
 Requires Docker with Compose 2.24 or later (Docker Desktop on Windows or macOS, or Docker Engine on Linux).
@@ -184,6 +186,18 @@ docker build -t domain-search:test .
 docker run --rm --network none --read-only --tmpfs /tmp -e DATA_DIR=/tmp -e DISABLE_SCHEDULER=1 -v "$PWD/tests:/t:ro" --entrypoint python domain-search:test -u /t/test_slow_peers.py
 docker run --rm --network none --read-only --tmpfs /tmp -e DATA_DIR=/tmp -e DISABLE_SCHEDULER=1 -v "$PWD/tests:/t:ro" --entrypoint python domain-search:test -u /t/test_servers_import.py
 ```
+
+## Related tools
+
+More small open tools by the same author:
+
+- [AI Memory Starter Kit](https://github.com/bmartey/ai-memory-starter-kit): a memory for your AI coding assistant that lasts between chats
+- [External Security Check](https://github.com/bmartey/external-security-check): a read-only outside check of a live website
+- [Local Release Pipeline](https://github.com/bmartey/local-release-pipeline): CI, staging and release for small web apps, from your own computer
+- [Clean GitHub Copy](https://github.com/bmartey/clean-github-copy): publish a clean, general copy of a private project
+- [Secure App Starter](https://github.com/bmartey/secure-app-starter): security standards, an app checklist and passkey sign-in
+- [Agent Skills](https://github.com/bmartey/agent-skills): skills that let an AI coding agent run these tools for you
+- [SSL Converter](https://github.com/bmartey/ssl-converter): convert certificates and keys between formats
 
 ## Contributing and security
 See [CONTRIBUTING](.github/CONTRIBUTING.md). Report a security problem privately, as in [SECURITY](.github/SECURITY.md). Never put real host names or scan results in an issue.
