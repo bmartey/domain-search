@@ -1,10 +1,12 @@
-# Dependabot: weekly pull requests to update the pinned actions, Python packages and Docker base image.
+# Dependabot: weekly pull requests (each new version waits 7 days first; security fixes are not delayed) to update the pinned actions, Python packages and Docker base image.
 version: 2
 updates:
   - package-ecosystem: "github-actions"
     directory: "/"
     schedule:
       interval: "weekly"
+    cooldown:
+      default-days: 7
     groups:
       github_actions:
         patterns: ["*"]
@@ -12,6 +14,8 @@ updates:
     directory: "/"
     schedule:
       interval: "weekly"
+    cooldown:
+      default-days: 7
     groups:
       pip:
         patterns: ["*"]
@@ -19,6 +23,8 @@ updates:
     directory: "/"
     schedule:
       interval: "weekly"
+    cooldown:
+      default-days: 7
     groups:
       docker:
         patterns: ["*"]
