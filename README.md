@@ -24,6 +24,26 @@ docker compose up -d --build
 
 Then open **http://localhost:8098**. To stop it: `docker compose down` (the watchlist is kept). To delete the watchlist and all history as well: `docker compose down -v`.
 
+### Or run the ready-made image (no clone, no build)
+From version 1.0.1, each release is also published as a container image, built, tested and scanned by GitHub Actions:
+
+```bash
+docker volume create ds-data
+docker run -d --name domain-search --restart unless-stopped \
+  -p 127.0.0.1:8098:8000 -v ds-data:/data --read-only --tmpfs /tmp --security-opt no-new-privileges:true \
+  ghcr.io/bmartey/domain-search:1.0
+```
+
+Add `--env-file .env` for alerts, an internal root CA or a proxy (see `.env.example`). Then open **http://localhost:8098**. To stop it: `docker rm -f domain-search` (the watchlist stays in the `ds-data` volume). The tag `1.0` follows the newest 1.0.x release; use an exact version such as `1.0.1` to stay on one.
+
+To check that an image was built from this repository by its release workflow (needs the [GitHub CLI](https://cli.github.com/)):
+
+```bash
+gh attestation verify oci://ghcr.io/bmartey/domain-search:1.0 --owner bmartey
+```
+
+Each image also carries a signed list of everything inside it (an SBOM, CycloneDX format).
+
 ## Search
 | Source | What it gives |
 |---|---|

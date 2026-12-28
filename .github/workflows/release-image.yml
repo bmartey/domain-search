@@ -1,0 +1,96 @@
+name: Release image
+# When a release is published (tag like v1.2.3): build the container image, test it,
+# scan it, then publish it to the GitHub Container Registry with signed provenance and an SBOM.
+# Nothing is published if a test or the scan fails.
+on:
+  release:
+    types: [published]
+permissions: {}
+concurrency:
+  group: release-image
+  cancel-in-progress: false
+jobs:
+  image:
+    name: Build, test, scan and publish
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+      attestations: write
+    env:
+      TRIVY: aquasec/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Work out the version and image name
+        run: |
+          v="${GITHUB_REF_NAME#v}"
+          if ! [[ "$v" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::The release tag must look like v1.2.3 (got '$GITHUB_REF_NAME')"; exit 1
+          fi
+          {
+            echo "VERSION=$v"
+            echo "MINOR=${v%.*}"
+            echo "IMAGE=ghcr.io/${GITHUB_REPOSITORY,,}"
+          } >> "$GITHUB_ENV"
+
+      - name: Build
+        run: |
+          docker build \
+            --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
+            --label "org.opencontainers.image.version=$VERSION" \
+            --label "org.opencontainers.image.revision=$GITHUB_SHA" \
+            --label "org.opencontainers.image.licenses=MIT" \
+            --label "org.opencontainers.image.description=Self-hosted watcher for your domains and servers: certificate and TLS grades, expiry alerts, uptime and read-only standards checks." \
+            -t "$IMAGE:$VERSION" .
+
+      - name: Test the image
+        run: |
+          for t in test_slow_peers.py test_servers_import.py; do
+            docker run --rm --network none --read-only --tmpfs /tmp -e DATA_DIR=/tmp -e DISABLE_SCHEDULER=1 \
+              -v "$PWD/tests:/t:ro" --entrypoint python "$IMAGE:$VERSION" -u "/t/$t"
+          done
+
+      - name: Scan the image (stop on a fixable critical or high CVE)
+        run: |
+          docker run --rm -v /var/run/docker.sock:/var/run/docker.sock "$TRIVY" image \
+            --scanners vuln --severity CRITICAL,HIGH --ignore-unfixed --exit-code 1 --no-progress "$IMAGE:$VERSION"
+
+      - name: Make the SBOM
+        run: |
+          docker run --rm -v /var/run/docker.sock:/var/run/docker.sock -v "$PWD:/out" "$TRIVY" image \
+            --format cyclonedx --output /out/sbom.cdx.json --no-progress "$IMAGE:$VERSION"
+
+      - name: Publish to the GitHub Container Registry
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          for t in "$MINOR" latest; do docker tag "$IMAGE:$VERSION" "$IMAGE:$t"; done
+          for t in "$VERSION" "$MINOR" latest; do docker push "$IMAGE:$t"; done
+          digest="$(docker inspect --format '{{index .RepoDigests 0}}' "$IMAGE:$VERSION")"
+          echo "DIGEST=${digest#*@}" >> "$GITHUB_ENV"
+          echo "Published $IMAGE:$VERSION (${digest#*@})" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Sign the build provenance
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-name: ${{ env.IMAGE }}
+          subject-digest: ${{ env.DIGEST }}
+          push-to-registry: true
+
+      - name: Sign the SBOM
+        uses: actions/attest-sbom@c604332985a26aa8cf1bdc465b92731239ec6b9e # v4.1.0
+        with:
+          subject-name: ${{ env.IMAGE }}
+          subject-digest: ${{ env.DIGEST }}
+          sbom-path: sbom.cdx.json
+          push-to-registry: true
+
+      - name: Sign out
+        if: always()
+        run: docker logout ghcr.io
